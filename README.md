@@ -1,56 +1,36 @@
 # fin-vix-signal
 
-BTC EMA-cross signal applied to VIX call contracts. Cross-asset volatility timing.
+Cross-asset volatility timing: applies a BTC EMA 9/21 bearish-cross signal to CBOE VIX call contracts.
 
-## Background
+**Status:** Pre-code research spike (2026-08-19, throwaway code, not pre-registered). Do not write the engine until Step 5 below passes.
 
-This project started as a spike in `fin-trading-engine` on 2026-08-19. That project ran 85 perp-futures trials. `honesty()` rejected all of them because fees on notional, multiplied by implied leverage, totaled 114% of gross. The EMA 9/21 bearish-cross signal is correct (corr -0.588 vs BTC, structurally long-crash). It does not have sufficient gross to pay costs on perps.
+## Before Writing Code (Run in Order)
 
-VIX call contracts remove the cost problem. Max loss is the premium. Leverage is 1x. Fee is 0.28% of risk. The spike found that the BTC bearish EMA cross into VIX calls is the only expression that works. SPY and QQQ puts, and the equity-signal-to-VIX-calls variant, the two fail.
+Follow `fin-trading-engine/docs/QUANT_METHOD.md` — test the cheapest disqualifier first:
 
-## Spike result (throwaway code, not pre-registered)
+1. **Verify venue access (1 afternoon):** Confirm IBKR allows CBOE VIX option trading from Romania (EU) by placing one small manual trade.
+2. **Validate with real option chains:** Pull historical VIX chains from CBOE or IBKR and check real bid/ask premiums at entry times against the spike's Black-Scholes ATM estimate (real premiums spike during stress).
+3. **Pre-register:** Lock the hold period (10d or unfitted 21d default), IV threshold, and accept/reject criteria before seeing real-data results. Run 1 trial; no post-hoc tweaks.
+4. **Run honest backtest:** Use real premiums with `scripts/quant_honesty.py` (`screen()`, `honesty()`, `--selftest`) and `scripts/backtest_overfit_analysis.py` (PBO/CSCV, Deflated Sharpe) copied from `fin-trading-engine`. Check median, drop-top-5%, and by-year results.
+5. **Pass overfit gate:** N=1 trial when pre-registered properly (no Deflated Sharpe concern). Write the engine only after this passes.
 
-- 50 trades, 2015 to 2026, t=+1.64, mean +0.726R, 36% win rate
-- Survives drop-top-5% (+0.255R after removing top 2 trades)
-- Beats random entry (15.2% of random simulations score more than this result)
-- SPY's own EMA cross into VIX calls fails (-0.295R). The edge is in BTC timing.
-- Best hold period is 10 days (t=+2.15), but this is a parameter chosen after the results.
-- The edge disappears at IV-of-VIX above 1.00 (when you buy expensive vol during stress).
+## Spike Results (Throwaway, Not Pre-Registered)
 
-Full write-up: `fin-trading-engine/results/spike_vix_calls_btc_signal_2026-08-19.md`
+Origin: `fin-trading-engine/results/spike_vix_calls_btc_signal_2026-08-19.md`. Earlier 85 perp-futures trials all failed `honesty()` (fees × implied leverage = 114% of gross), even though the BTC EMA 9/21 bearish-cross signal is structurally long-crash (corr -0.588 vs BTC). VIX calls fix costs (max loss = premium, 1x leverage, fee = 0.28% of risk).
 
-## Before code, do these steps in sequence
+- **Performance:** 50 trades (2015–2026), t=+1.64, mean +0.726R, 36% win rate.
+- **Robustness:** Survives drop-top-5% (+0.255R without top 2 trades); beats random entry (15.2% of random runs score higher).
+- **Signal source matters:** SPY's own EMA cross → VIX calls fails (-0.295R); SPY/QQQ puts also fail. Edge is in BTC timing.
+- **Caveats:** Best hold was 10 days (t=+2.15, post-hoc). Edge disappears when IV-of-VIX > 1.00.
 
-These steps come from `fin-trading-engine/docs/QUANT_METHOD.md`. Do the cheapest disqualifier first.
+## Primary Risks
 
-1. **Venue access.** Make sure that IBKR permits VIX contract trading from Romania. Put one small trade in by hand. This takes one afternoon.
-2. **Actual contract data.** Get historical VIX contract chains from CBOE or IBKR. Use them to validate the premium model against actual bid/ask prices at entry times. The spike used a Black-Scholes ATM approximation. Actual premiums are higher during stress, which is the time the signal fires.
-3. **Pre-register.** Lock the hold period (10 days or 21 days, pick one before you see actual-data results), the IV threshold, and the accept/reject criteria. Run one trial. Do not change the parameters after you see results.
-4. **Honest backtest.** Use actual premiums. Run `honesty()`. Examine the median, the drop-top-5%, and the by-year results.
-5. **Overfit gate.** N=1 trial when pre-registered correctly. No Deflated Sharpe ratio concern at this point.
-6. Write the engine only after step 5 passes.
+- **IV-of-VIX spikes during stress:** You buy expensive vol right when the signal fires (edge dies above IV 1.00 — validate first).
+- **Low sample size:** 50 trades in 11 years is below the 63-trade power floor (may need 2012+ data or a forward test).
+- **European-style settlement:** VIX options settle to SOQ, not the VIX index (index payoffs in the spike overstate returns).
+- **Post-hoc hold period:** 10-day hold was chosen after seeing results; pre-register it or default to 21 days.
 
-## Primary risks
+## Venue & Capital
 
-**IV-of-VIX spikes during stress.** You buy expensive vol at the same time the signal fires. The spike shows the edge disappears at IV above 1.00. This is the primary risk. It is the first thing to validate with actual data.
-
-**Low trade count.** 50 trades in 11 years is below the 63-trade power floor. It is possibly necessary to get data from 2012 or earlier, or accept a forward-test period.
-
-**VIX contract settlement.** VIX contracts are European-style. They pay out to SOQ, not to the VIX index value. The spike used VIX-index payoffs, which overstates the result.
-
-**Parameter chosen after results.** The 10-day hold period was set after looking at results. Pre-register it, or use 21 days as the unfitted default.
-
-## Portable tools from fin-trading-engine
-
-Get these scripts when you are at step 4.
-
-- `scripts/quant_honesty.py`: `screen()` and `honesty()` with `--selftest`
-- `scripts/backtest_overfit_analysis.py`: PBO/CSCV and Deflated Sharpe
-
-## Venue
-
-The operator has an IBKR account. VIX contracts are CBOE-listed and traded through IBKR. EU/Romania access requires verification (see step 1 above).
-
-## Capital
-
-$100,000 to $300,000 is available. At one contract for each signal (about $500 premium for each trade), capital is not the constraint. Signal frequency is the constraint (about 4.2 trades for each year).
+- **Venue:** IBKR (CBOE-listed VIX contracts). EU/Romania retail access requires verification (Step 1).
+- **Capital:** $100,000–$300,000 available (~$500 premium per 1-contract trade). Signal frequency (~4.2 trades/year), not capital, is the bottleneck.
